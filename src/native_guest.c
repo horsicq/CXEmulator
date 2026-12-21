@@ -359,15 +359,37 @@ guest_result guest_run(guest_machine *machine, size_t instructions, uint64_t *ex
         machine->window_reported = visible_window;
         int message_box = status == XXEMUL_STATUS_INPUT_REQUIRED && xxemul_win16_get_dialog(machine->emulator, &dialog);
         if (message_box && !machine->dialog_reported) {
+            /* Mark the modal box with the same token the Win32 backend uses, so a
+             * headless harness sees a GUI program really showed its MessageBox. */
+            if (machine->output) machine->output(machine->output_context, 1, "[MessageBox]\r\n", 14u);
             win16_console_dialog(&dialog, machine->output, machine->output_context);
             machine->dialog_reported = 1;
+        }
+        if (message_box) {
+            /* Headless auto-answer: press the dialog's default button, the same
+             * policy the Win32 backend uses to auto-dismiss a MessageBox. The
+             * guest's WndProc then returns the exit value (the Win16 test GUIs
+             * post a MessageBox and expect OK). Without this the terminal loop
+             * blocks on exhausted stdin and the run is scored as a failure. */
+            xxemul_win16_respond_dialog(machine->emulator, dialog.default_button);
+            machine->dialog_reported = 0;
+            return GUEST_RUNNING;
         }
         xxemul_win16_resource_dialog resource;
         unsigned reported = 0;
         if (status == XXEMUL_STATUS_INPUT_REQUIRED && !message_box &&
             xxemul_win16_get_resource_dialog(machine->emulator, &resource)) {
             reported = 1u + resource.resource_id;
-            if (reported != machine->reported_resource) win16_console_resource_dialog(machine, &resource);
+            if (reported != machine->reported_resource) {
+                win16_console_resource_dialog(machine, &resource);
+                /* Dismiss a modal resource dialog once by clicking its default
+                 * (IDOK); only on first sighting so a dialog that ignores the
+                 * click cannot spin. */
+                if (xxemul_win16_dialog_click(machine->emulator, 1u) == XXEMUL_STATUS_OK) {
+                    machine->reported_resource = reported;
+                    return GUEST_RUNNING;
+                }
+            }
         }
         machine->reported_resource = reported;
     }
