@@ -45,13 +45,18 @@ function(cxemulator_configure target)
     endif()
 endfunction()
 
-set(CXEMULATOR_CDISASM_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs/cdisasm"
+set(_cx_libraries "${CMAKE_CURRENT_SOURCE_DIR}/dep")
+if(NOT EXISTS "${_cx_libraries}/xxemul/CMakeLists.txt")
+    set(_cx_libraries "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs")
+endif()
+
+set(CXEMULATOR_CDISASM_SOURCE_DIR "${_cx_libraries}/cdisasm"
     CACHE PATH "Path to the cdisasm source checkout")
-set(CXEMULATOR_XXEMUL_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs/xxemul"
+set(CXEMULATOR_XXEMUL_SOURCE_DIR "${_cx_libraries}/xxemul"
     CACHE PATH "Path to the xxemul source checkout")
-set(CXEMULATOR_XXBYTE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs/xxbyte"
+set(CXEMULATOR_XXBYTE_SOURCE_DIR "${_cx_libraries}/xxbyte"
     CACHE PATH "Path to the xxbyte source checkout")
-set(CXEMULATOR_XXFCLIB_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs/xxfclib"
+set(CXEMULATOR_XXFCLIB_SOURCE_DIR "${_cx_libraries}/xxfclib"
     CACHE PATH "Path to the xxfclib source checkout")
 
 foreach(_dependency cdisasm xxemul xxbyte xxfclib)
@@ -102,7 +107,7 @@ cxemulator_configure(cxemulator_core)
 set(_cxe_frontends)
 if(CXEMULATOR_BUILD_CONSOLE)
     include(cmake/DebugScript.cmake)
-    set(CXEMULATOR_XXDEBUGSCRIPT_LIBRARY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs"
+    set(CXEMULATOR_XXDEBUGSCRIPT_LIBRARY_ROOT "${_cx_libraries}"
         CACHE PATH "Directory containing the xxdebugscript source checkout")
     cx_add_debugscript("${CXEMULATOR_XXDEBUGSCRIPT_LIBRARY_ROOT}")
     add_executable(CXEmulator src/main.c src/program.c src/program.h)
@@ -112,7 +117,7 @@ if(CXEMULATOR_BUILD_CONSOLE)
 endif()
 
 if(CXEMULATOR_BUILD_TUI OR CXEMULATOR_BUILD_GUI)
-    set(CXEMULATOR_XXWIDGETS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs/xxwidgets"
+    set(CXEMULATOR_XXWIDGETS_SOURCE_DIR "${_cx_libraries}/xxwidgets"
         CACHE PATH "Path to the xxwidgets source checkout")
     if(NOT TARGET xxwidgets::xxwidgets)
         if(NOT EXISTS "${CXEMULATOR_XXWIDGETS_SOURCE_DIR}/CMakeLists.txt")

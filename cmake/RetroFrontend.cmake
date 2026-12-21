@@ -4,7 +4,11 @@ include("${CMAKE_CURRENT_LIST_DIR}/DebugScript.cmake")
 
 function(cx_retro_frontends name backend)
     get_filename_component(shared "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src" ABSOLUTE)
-    set(CX_RETRO_LIBRARIES "${shared}/../../_mylibs" CACHE PATH "Directory containing the CX libraries")
+    set(default_libraries "${CMAKE_CURRENT_SOURCE_DIR}/dep")
+    if(NOT EXISTS "${default_libraries}/xxemul/CMakeLists.txt")
+        set(default_libraries "${shared}/../../_mylibs")
+    endif()
+    set(CX_RETRO_LIBRARIES "${default_libraries}" CACHE PATH "Directory containing the CX libraries")
     set(CX_RETRO_XXEMUL_DIR "${CX_RETRO_LIBRARIES}/xxemul" CACHE PATH "Directory containing the xxemul library")
 
     foreach(frontend CONSOLE TUI GUI)
