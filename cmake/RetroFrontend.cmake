@@ -31,6 +31,9 @@ function(cx_retro_frontends name backend)
         set(XXEMUL_BUILD_CLI OFF)
         set(XXEMUL_BUILD_VIEWER OFF)
         set(XXEMUL_BUILD_TESTS OFF)
+        # Managed PE loader + CIL interpreter: lets the Windows frontend run
+        # .NET executables (the collection's csharp/vb/fsharp samples).
+        set(XXEMUL_ENABLE_DOTNET ON)
         set(XXFC_BUILD_DIE_ENGINE OFF)
         foreach(stream DATASTRUCTS IMPORT EXPORT RESOURCES METADATA SYMBOLS)
             set(XXFC_ENABLE_STREAM_${stream} OFF)
