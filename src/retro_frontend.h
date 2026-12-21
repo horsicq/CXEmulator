@@ -14,6 +14,10 @@
 typedef struct retro_options {
     guest_options guest;
     size_t max_steps;
+    /* --cycles N: DOSBox-style throttle, target guest instructions per
+     * millisecond. 0 (default) runs as fast as the host allows. Honoured by
+     * every emulator, since they share this run loop. */
+    size_t cycles;
     const char *script_path;
     const char *script_options;
 #ifdef CX_NATIVE_WINDOWS

@@ -26,10 +26,37 @@
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 #define TERMINAL_FD(stream) fileno(stream)
 #define TERMINAL_ISATTY(fd) isatty(fd)
 #endif
+
+/* Monotonic millisecond clock and sleep, used for DOSBox-style cycle pacing.
+ * Shared by every CX*Emulator through retro_terminal_run. */
+static uint64_t retro_now_ms(void)
+{
+#ifdef _WIN32
+    return (uint64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)) return 0;
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+#endif
+}
+
+static void retro_sleep_ms(unsigned milliseconds)
+{
+    if (!milliseconds) return;
+#ifdef _WIN32
+    Sleep(milliseconds);
+#else
+    struct timespec delay;
+    delay.tv_sec = milliseconds / 1000u;
+    delay.tv_nsec = (long)(milliseconds % 1000u) * 1000000L;
+    nanosleep(&delay, NULL);
+#endif
+}
 
 typedef struct terminal_input {
     int tty, restore;
@@ -370,7 +397,19 @@ int retro_terminal_run(const retro_options *options)
 
     int pending = 0;
     uint8_t ascii = 0, scan = 0;
+    /* DOSBox-style pacing: run at most (cycles * slice) instructions per time
+     * slice, then sleep out the rest of the slice. 0 cycles disables it. */
+    const unsigned pace_slice_ms = 10u;
+    uint64_t pace_slice_start = options->cycles ? retro_now_ms() : 0u;
+    size_t pace_budget = options->cycles ? options->cycles * pace_slice_ms : 0u;
     while (!stopped && !terminal_interrupted) {
+        if (options->cycles && state == GUEST_RUNNING && pace_budget == 0u) {
+            uint64_t now = retro_now_ms();
+            uint64_t slice_end = pace_slice_start + pace_slice_ms;
+            if (now < slice_end) retro_sleep_ms((unsigned)(slice_end - now));
+            pace_slice_start = retro_now_ms();
+            pace_budget = options->cycles * pace_slice_ms;
+        }
         if (state == GUEST_WAITING && eof) {
             snprintf(error, sizeof(error), "guest is waiting for input but stdin is exhausted");
             break;
@@ -398,8 +437,10 @@ int retro_terminal_run(const retro_options *options)
 #endif
         }
         size_t batch = remaining && remaining < RETRO_BATCH ? remaining : RETRO_BATCH;
+        if (options->cycles && pace_budget && pace_budget < batch) batch = pace_budget;
         uint64_t executed = 0;
         state = retro_trace_run(&trace, guest, batch, &executed);
+        if (options->cycles) pace_budget -= executed < pace_budget ? (size_t)executed : pace_budget;
 #ifdef CX_RETRO_DOS
         if (wav) {
             int16_t pcm[1024];

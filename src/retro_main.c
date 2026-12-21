@@ -146,6 +146,8 @@ static void usage(void)
 #else
     puts("  --max-steps N     Instruction limit, 0 for unlimited");
 #endif
+    puts("  --cycles N        Throttle to ~N instructions per millisecond (DOSBox-style);");
+    puts("                    0 or 'max' runs unthrottled (default)");
     puts("  --trace[=N]       Print each executed instruction (address, bytes, cdisasm text),");
     puts("                    at most N (default 100000). Off by default");
     puts("  --trace-file PATH  Write the --trace lines to PATH instead of stderr");
@@ -385,6 +387,16 @@ static int start(int argc, const char *const *argv)
 #ifdef CX_NATIVE_ANDROID
             if (!options.max_steps) options.max_steps = RETRO_DEFAULT_MAX_STEPS;
 #endif
+        } else if (strcmp(argument, "--cycles") == 0) {
+            const char *count = argv[index++];
+            if (strcmp(count, "max") == 0) options.cycles = 0u;
+            else {
+                char *end;
+                errno = 0;
+                unsigned long long parsed = strtoull(count, &end, 10);
+                if (*count < '0' || *count > '9' || *end || errno || parsed > SIZE_MAX) goto invalid;
+                options.cycles = (size_t)parsed;
+            }
         } else goto invalid;
     }
 
