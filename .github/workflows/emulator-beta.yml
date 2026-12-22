@@ -48,9 +48,16 @@ jobs:
       - name: Package Linux build
         if: runner.os == 'Linux'
         run: bash "$PROJECT/packaging/linux.sh"
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - name: Package Windows build
         if: runner.os == 'Windows'
         shell: cmd
+        env:
+          CMAKE_GENERATOR: Ninja
         run: call "%PROJECT%\packaging\windows.cmd"
       - uses: actions/upload-artifact@v4
         with:
