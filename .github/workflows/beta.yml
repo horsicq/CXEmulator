@@ -15,4 +15,4 @@ concurrency:
 
 jobs:
   beta:
-    uses: ./.github/workflows/emulator-beta.yml
+    uses: horsicq/xxemul/.github/workflows/emulator-beta.yml@master

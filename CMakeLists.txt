@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 
 project(CXEmulator
     VERSION 0.1.0
-    DESCRIPTION "C emulator with console, terminal, and native desktop frontends"
-    LANGUAGES C)
+    DESCRIPTION "Universal emulator: one console binary runs every guest, plus desktop frontends"
+    LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CTest)
@@ -81,8 +81,14 @@ set(XXEMUL_BUILD_CLI OFF CACHE BOOL "Build only the CXEmulator frontend" FORCE)
 set(XXEMUL_BUILD_VIEWER OFF CACHE BOOL "Build only the CXEmulator frontend" FORCE)
 set(XXEMUL_BUILD_TESTS OFF CACHE BOOL "Build only the CXEmulator frontend" FORCE)
 
+# The universal console links every guest backend. The Windows backend runs
+# managed PE images (DOTNET), and the CP/M backend needs the CP/M runtime; both
+# must be enabled before xxemul is added. Guest platforms/architectures are left
+# at their "all" default so every backend is compiled in.
 if(CXEMULATOR_BUILD_CONSOLE)
     set(XXFC_EMUL_DEBUGSCRIPT ON)
+    set(XXEMUL_ENABLE_DOTNET ON)
+    set(XXEMUL_ENABLE_CPM ON)
 endif()
 
 if(NOT TARGET xxemul::xxemul)
@@ -104,22 +110,22 @@ target_link_libraries(cxemulator_core PUBLIC
     xxfclib::xxfclib)
 cxemulator_configure(cxemulator_core)
 
-set(_cxe_frontends)
-if(CXEMULATOR_BUILD_CONSOLE)
-    include(cmake/DebugScript.cmake)
+# Every frontend (console/TUI/GUI) is now the universal emulator: one binary
+# that links every guest backend and dispatches by detected image format. They
+# all build from xxemul's shared retro front end via cx_universal_frontends;
+# the old session.c-based ui.c/tui.c/gui.c are no longer built (cxemulator_core
+# and its test are kept, as session.c remains a small generic library API).
+if(CXEMULATOR_BUILD_CONSOLE OR CXEMULATOR_BUILD_TUI OR CXEMULATOR_BUILD_GUI)
+    # retro_disasm links xxdebugscript, so every frontend needs it.
+    include("${CXEMULATOR_XXEMUL_SOURCE_DIR}/cmake/DebugScript.cmake")
     set(CXEMULATOR_XXDEBUGSCRIPT_LIBRARY_ROOT "${_cx_libraries}"
         CACHE PATH "Directory containing the xxdebugscript source checkout")
     cx_add_debugscript("${CXEMULATOR_XXDEBUGSCRIPT_LIBRARY_ROOT}")
-    add_executable(CXEmulator src/main.c src/program.c src/program.h)
-    target_link_libraries(CXEmulator PRIVATE cxemulator_core xxdebugscript::xxdebugscript)
-    cxemulator_configure(CXEmulator)
-    list(APPEND _cxe_frontends CXEmulator)
-endif()
 
-if(CXEMULATOR_BUILD_TUI OR CXEMULATOR_BUILD_GUI)
-    set(CXEMULATOR_XXWIDGETS_SOURCE_DIR "${_cx_libraries}/xxwidgets"
-        CACHE PATH "Path to the xxwidgets source checkout")
-    if(NOT TARGET xxwidgets::xxwidgets)
+    # Only the GUI needs a native xxwidgets backend; console and TUI do not.
+    if(CXEMULATOR_BUILD_GUI AND NOT TARGET xxwidgets::xxwidgets)
+        set(CXEMULATOR_XXWIDGETS_SOURCE_DIR "${_cx_libraries}/xxwidgets"
+            CACHE PATH "Path to the xxwidgets source checkout")
         if(NOT EXISTS "${CXEMULATOR_XXWIDGETS_SOURCE_DIR}/CMakeLists.txt")
             message(FATAL_ERROR "Set CXEMULATOR_XXWIDGETS_SOURCE_DIR to the xxwidgets checkout")
         endif()
@@ -132,60 +138,19 @@ if(CXEMULATOR_BUILD_TUI OR CXEMULATOR_BUILD_GUI)
             set(XXWIDGETS_BUILD_DEBUGGER OFF)
             set(XXWIDGETS_BUILD_EMULATOR ON)
             set(XXWIDGETS_XXFCLIB_DIR "${CXEMULATOR_XXFCLIB_SOURCE_DIR}")
-            if(NOT CXEMULATOR_BUILD_GUI)
-                if(DEFINED CACHE{XXWIDGETS_NATIVE_BACKEND})
-                    set(_saved_backend "$CACHE{XXWIDGETS_NATIVE_BACKEND}")
-                    set(_had_backend ON)
-                endif()
-                set(XXWIDGETS_NATIVE_BACKEND none CACHE STRING "Native xxwidgets backend" FORCE)
-            elseif(XXWIDGETS_NATIVE_BACKEND STREQUAL "none")
+            if(XXWIDGETS_NATIVE_BACKEND STREQUAL "none")
                 message(FATAL_ERROR "CXEmulator GUI requires a native xxwidgets backend")
             endif()
             add_subdirectory("${CXEMULATOR_XXWIDGETS_SOURCE_DIR}"
                 "${CMAKE_CURRENT_BINARY_DIR}/deps/xxwidgets" EXCLUDE_FROM_ALL)
-            if(NOT CXEMULATOR_BUILD_GUI)
-                if(_had_backend)
-                    set(XXWIDGETS_NATIVE_BACKEND "${_saved_backend}" CACHE STRING "Native xxwidgets backend" FORCE)
-                else()
-                    unset(XXWIDGETS_NATIVE_BACKEND CACHE)
-                endif()
-            endif()
         endfunction()
         cxemulator_add_widgets()
     endif()
 
-    if(NOT TARGET xxwidgets::emulator)
-        message(FATAL_ERROR "CXEmulator GUI/TUI requires xxwidgets::emulator. Enable XXWIDGETS_BUILD_EMULATOR before adding xxwidgets in the parent project.")
-    endif()
-
-    add_library(cxemulator_ui STATIC src/ui.c src/ui.h src/display_input.c src/display_input.h)
-    target_link_libraries(cxemulator_ui PUBLIC cxemulator_core xxwidgets::emulator)
-    if(WIN32)
-        target_link_libraries(cxemulator_ui PUBLIC shell32)
-    endif()
-    cxemulator_configure(cxemulator_ui)
-
-    if(CXEMULATOR_BUILD_TUI)
-        add_executable(CXEmulatorTUI src/tui.c)
-        target_link_libraries(CXEmulatorTUI PRIVATE cxemulator_ui)
-        cxemulator_configure(CXEmulatorTUI)
-        list(APPEND _cxe_frontends CXEmulatorTUI)
-    endif()
-    if(CXEMULATOR_BUILD_GUI)
-        add_executable(CXEmulatorGUI WIN32 MACOSX_BUNDLE src/gui.c)
-        target_link_libraries(CXEmulatorGUI PRIVATE cxemulator_ui)
-        set_target_properties(CXEmulatorGUI PROPERTIES
-            MACOSX_BUNDLE_BUNDLE_NAME "CXEmulator"
-            MACOSX_BUNDLE_GUI_IDENTIFIER "org.horsicq.CXEmulator"
-            MACOSX_BUNDLE_SHORT_VERSION_STRING "${CXEmulator_VERSION}")
-        cxemulator_configure(CXEmulatorGUI)
-        list(APPEND _cxe_frontends CXEmulatorGUI)
-    endif()
+    include("${CXEMULATOR_XXEMUL_SOURCE_DIR}/cmake/UniversalFrontend.cmake")
+    cx_universal_frontends(CXEmulator
+        ${CXEMULATOR_BUILD_CONSOLE} ${CXEMULATOR_BUILD_TUI} ${CXEMULATOR_BUILD_GUI})
 endif()
-
-install(TARGETS ${_cxe_frontends}
-    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-    BUNDLE DESTINATION .)
 
 if(BUILD_TESTING)
     add_executable(cxemulator_session_tests tests/test_session.c)
