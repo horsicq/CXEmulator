@@ -45,6 +45,7 @@ int retro_disasm_write_view(guest_machine *guest, const char *title, const char 
 typedef struct retro_trace {
     FILE *file;
     int owned, enabled, failed;
+    int registers;   /* append the x86 register file to each line (RETRO_TRACE_REGS, or forced by a front end) */
     uint64_t limit, count;
 } retro_trace;
 

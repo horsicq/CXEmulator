@@ -23,7 +23,7 @@
 #include <windows.h>
 #endif
 
-enum { OPEN = 1, RESTART, PAUSE, DISASSEMBLY };
+enum { OPEN = 1, RESTART, PAUSE, DISASSEMBLY, TRACE };
 enum { DISASM_PAGE_ROWS = 40, DISASM_BEFORE = 16, DISASM_MIN_COLUMNS = 98, DISASM_MIN_ROWS = 26 };
 enum { MARGIN = 12, STATUS_HEIGHT = 28, TOOLBAR_HEIGHT = 36 };
 
@@ -51,7 +51,7 @@ typedef struct retro_window {
     char *selected_path;
     char *selected_directory;
     xxwidgets_app *app;
-    xxwidgets_widget *window, *canvas, *open, *restart, *pause, *status, *disasm_button, *disasm_window;
+    xxwidgets_widget *window, *canvas, *open, *restart, *pause, *status, *disasm_button, *trace_button, *disasm_window;
     xxwidgets_disasm_browser *disasm;
     retro_disasm_page *disasm_page;
     retro_trace trace;
@@ -105,6 +105,7 @@ static void place(retro_window *ui)
     xxwidgets_widget_set_frame(ui->restart, (xxwidgets_rect){112, 8, 92, 26});
     xxwidgets_widget_set_frame(ui->pause, (xxwidgets_rect){212, 8, 92, 26});
     xxwidgets_widget_set_frame(ui->disasm_button, (xxwidgets_rect){312, 8, 110, 26});
+    xxwidgets_widget_set_frame(ui->trace_button, (xxwidgets_rect){430, 8, 92, 26});
     int canvas_width = width - 2 * MARGIN;
     int canvas_height = height - TOOLBAR_HEIGHT - STATUS_HEIGHT - MARGIN;
     if (canvas_width < GUEST_VGA_WIDTH) canvas_width = GUEST_VGA_WIDTH;
@@ -234,6 +235,7 @@ static void start_guest(retro_window *ui, char *path, char *directory)
     xxwidgets_widget_set_enabled(ui->pause, ui->shown_state <= GUEST_WAITING);
     xxwidgets_widget_set_enabled(ui->restart, 1);
     xxwidgets_widget_set_enabled(ui->disasm_button, guest != NULL);
+    xxwidgets_widget_set_enabled(ui->trace_button, guest != NULL);
     ui->disasm_refresh = ui->disasm_saved = 0;
     if (ui->shown_state == GUEST_FAILED && ui->options->smoke) ui->closed = 1;
     wake_guest(ui);
@@ -352,11 +354,13 @@ static void dispatch(xxwidgets_app *app, const xxwidgets_event *event, void *con
             }
         }
     } else if (event->type == XXWIDGETS_EVENT_CLICK && (event->widget == ui->open || event->widget == ui->restart ||
-                                                         event->widget == ui->pause || event->widget == ui->disasm_button)) {
+                                                         event->widget == ui->pause || event->widget == ui->disasm_button ||
+                                                         event->widget == ui->trace_button)) {
         if (event->widget == ui->open) ui->action = OPEN;
         if (event->widget == ui->restart) ui->action = RESTART;
         if (event->widget == ui->pause) ui->action = PAUSE;
         if (event->widget == ui->disasm_button) ui->action = DISASSEMBLY;
+        if (event->widget == ui->trace_button) ui->action = TRACE;
     } else if (event->type == XXWIDGETS_EVENT_SHORTCUT) {
         ui->action = event->value;
     } else if (ui->disasm) {
@@ -367,7 +371,7 @@ static void dispatch(xxwidgets_app *app, const xxwidgets_event *event, void *con
 static xxwidgets_status setup_shortcuts(retro_window *ui)
 {
     static const xxwidgets_shortcut shortcuts[] = {
-        {"Ctrl+Alt+O", OPEN}, {"Ctrl+Alt+R", RESTART}, {"Ctrl+Alt+P", PAUSE}, {"Ctrl+Alt+D", DISASSEMBLY}
+        {"Ctrl+Alt+O", OPEN}, {"Ctrl+Alt+R", RESTART}, {"Ctrl+Alt+P", PAUSE}, {"Ctrl+Alt+D", DISASSEMBLY}, {"Ctrl+Alt+T", TRACE}
     };
     return xxwidgets_window_set_shortcuts(ui->window, shortcuts, sizeof(shortcuts) / sizeof(shortcuts[0]));
 }
@@ -828,6 +832,46 @@ static void toggle_pause(retro_window *ui)
     if (paused) ui->disasm_refresh = 1;
 }
 
+/* Start or stop the instruction trace from the toolbar. Running the trace needs
+ * no guest restart: the shared run loop (retro_trace_run) traces whenever the
+ * trace is open, so this only opens/closes it under the guest lock. */
+static void toggle_trace(retro_window *ui)
+{
+    if (ui->trace.enabled) {
+        guest_lock(ui);
+        retro_trace_close(&ui->trace);
+        guest_unlock(ui);
+        xxwidgets_widget_set_text(ui->trace_button, "Trace");
+        status(ui, ui->trace.failed ? "Trace stopped (write error)" : "Trace stopped");
+        return;
+    }
+    char *path = NULL;
+    int accepted = 0;
+    release_input(ui);
+    xxwidgets_status dialog = xxwidgets_file_dialog(ui->window, XXWIDGETS_FILE_DIALOG_SAVE,
+                                                    "Save instruction trace", "trace.txt", &path, &accepted);
+    if (dialog != XXWIDGETS_OK) {
+        status(ui, xxwidgets_status_string(dialog));
+        return;
+    }
+    if (!accepted) {
+        free(path);
+        return;
+    }
+    char error[512] = {0};
+    guest_lock(ui);
+    int ok = retro_trace_open(&ui->trace, UINT64_MAX, path, error, sizeof(error));
+    if (ok) ui->trace.registers = 1;  /* the GUI trace always includes the register file */
+    guest_unlock(ui);
+    free(path);
+    if (!ok) {
+        status(ui, error);
+        return;
+    }
+    xxwidgets_widget_set_text(ui->trace_button, "Stop Trace");
+    status(ui, "Tracing instructions to the chosen file");
+}
+
 #ifdef CX_NATIVE_ANDROID
 static void native_trace_hook(void *context, xxemul *cpu)
 {
@@ -866,6 +910,7 @@ int retro_gui_run(const retro_options *options)
         xxwidgets_widget_create(ui.app, ui.window, XXWIDGETS_BUTTON, "Restart", (xxwidgets_rect){12, 0, 10, 1}, &ui.restart) != XXWIDGETS_OK ||
         xxwidgets_widget_create(ui.app, ui.window, XXWIDGETS_BUTTON, "Pause", (xxwidgets_rect){23, 0, 10, 1}, &ui.pause) != XXWIDGETS_OK ||
         xxwidgets_widget_create(ui.app, ui.window, XXWIDGETS_BUTTON, "Disassembly", (xxwidgets_rect){34, 0, 12, 1}, &ui.disasm_button) != XXWIDGETS_OK ||
+        xxwidgets_widget_create(ui.app, ui.window, XXWIDGETS_BUTTON, "Trace", (xxwidgets_rect){47, 0, 10, 1}, &ui.trace_button) != XXWIDGETS_OK ||
         xxwidgets_widget_create(ui.app, ui.window, XXWIDGETS_LABEL, "Open a guest program", (xxwidgets_rect){1, 28, 70, 1}, &ui.status) != XXWIDGETS_OK) goto done;
     int window_width = GUEST_VGA_WIDTH + 2 * MARGIN;
     int window_height = GUEST_VGA_HEIGHT + TOOLBAR_HEIGHT + STATUS_HEIGHT + MARGIN;
@@ -881,6 +926,7 @@ int retro_gui_run(const retro_options *options)
     xxwidgets_widget_set_enabled(ui.restart, ui.program.path != NULL);
     xxwidgets_widget_set_enabled(ui.pause, 0);
     xxwidgets_widget_set_enabled(ui.disasm_button, 0);
+    xxwidgets_widget_set_enabled(ui.trace_button, 0);
     {
         char trace_error[512] = {0};
         if (!retro_trace_open(&ui.trace, options->trace_limit, options->trace_path, trace_error, sizeof(trace_error))) {
@@ -948,6 +994,7 @@ int retro_gui_run(const retro_options *options)
             if (action == RESTART) start_guest(&ui, NULL, NULL);
             if (action == PAUSE) toggle_pause(&ui);
             if (action == DISASSEMBLY && !disasm_open(&ui)) status(&ui, "Cannot open the Disassembly window");
+            if (action == TRACE) toggle_trace(&ui);
 #ifdef CX_NATIVE_WINDOWS
         }
 #endif

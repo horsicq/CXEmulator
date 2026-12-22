@@ -268,6 +268,7 @@ int retro_trace_open(retro_trace *trace, uint64_t limit, const char *path, char 
     if (!limit) return 1;
     trace->limit = limit;
     trace->enabled = 1;
+    trace->registers = getenv("RETRO_TRACE_REGS") != NULL;
     if (path) {
         trace->file = open_utf8(path, "wb");
         if (!trace->file) {
@@ -294,13 +295,12 @@ void retro_trace_close(retro_trace *trace)
     trace->enabled = 0;
 }
 
-/* RETRO_TRACE_REGS=1: each trace line also shows the x86 registers before the instruction runs. */
-static void trace_registers(xxemul *cpu, char *text, size_t size)
+/* Each trace line also shows the x86 registers before the instruction runs when
+ * RETRO_TRACE_REGS=1 or a front end forced it (retro_trace.registers). */
+static void trace_registers(xxemul *cpu, char *text, size_t size, int registers)
 {
-    static int registers = -1;
     xxemul_x86_state state;
     size_t used;
-    if (registers < 0) registers = getenv("RETRO_TRACE_REGS") != NULL;
     if (!registers || xxemul_get_x86_state(cpu, &state) != XXEMUL_STATUS_OK) return;
     used = strlen(text);
     if (used >= size) return;
@@ -327,7 +327,7 @@ int retro_trace_instruction(retro_trace *trace, xxemul *cpu)
     char text[RETRO_DISASM_LINE];
     retro_disasm_current(cpu, &line);
     retro_disasm_format(cpu, &line, text, sizeof(text));
-    trace_registers(cpu, text, sizeof(text));
+    trace_registers(cpu, text, sizeof(text), trace->registers);
     trace_emit(trace, text);
     return trace->enabled;
 }
@@ -347,7 +347,7 @@ guest_result retro_trace_run(retro_trace *trace, guest_machine *guest, size_t in
         /* Format first: a Linux exec transition replaces the CPU inside guest_run. */
         retro_disasm_current(cpu, &line);
         retro_disasm_format(cpu, &line, text, sizeof(text));
-        trace_registers(cpu, text, sizeof(text));
+        trace_registers(cpu, text, sizeof(text), trace->registers);
         state = guest_run(guest, 1, &done);
         if (done) {
             trace_emit(trace, text);
