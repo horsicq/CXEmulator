@@ -161,4 +161,10 @@ if(BUILD_TESTING)
     target_link_libraries(cxemulator_session_tests PRIVATE cxemulator_core)
     cxemulator_configure(cxemulator_session_tests)
     add_test(NAME cxemulator.session COMMAND cxemulator_session_tests)
+    add_executable(cxemulator_com_kind_tests tests/test_com_kind.c
+        "${CXEMULATOR_XXEMUL_SOURCE_DIR}/src/sharedemulator/com_kind.c")
+    target_include_directories(cxemulator_com_kind_tests PRIVATE
+        "${CXEMULATOR_XXEMUL_SOURCE_DIR}/src/sharedemulator")
+    cxemulator_configure(cxemulator_com_kind_tests)
+    add_test(NAME cxemulator.com_kind COMMAND cxemulator_com_kind_tests)
 endif()

@@ -8,7 +8,7 @@ Run raw CPU code and supported executable formats through the shared xxemul engi
 CXEmulator --arch x86-32 --hex 'b8 2a 00 00 00 f4'
 ```
 
-Use `CXEmulatorTUI` for the terminal interface or `CXEmulatorGUI` for the desktop interface. Use `--format` to select an executable loader, `--steps` to set the instruction limit, and `--trace` to show instructions.
+Use `CXEmulatorTUI` for the terminal interface or `CXEmulatorGUI` for the desktop interface. DOS and CP/M programs are both `.com` files; the emulator looks at their code to tell them apart. If it takes a CP/M program for a DOS one, add `--format cpm`. Use `--format` to select an executable loader, `--steps` to set the instruction limit, and `--trace` to show instructions.
 
 ## System emulators
 
